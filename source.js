@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name 浙江工商大学抢课脚本
 // @namespace http://tampermonkey.net/
-// @version 1.04
+// @version 1.05
 // @description 用于浙江工商大学抢课
 // @author WangShuaiGe
 // @match http://jwxt.zjgsu.edu.cn/jwglxt/*gnmkdm=N253512*
@@ -27,8 +27,8 @@
         
         let dataobjarr = [];
         //设置强制刷新网页的间隔 现在是 40s/每个选课
-        const reloadinterval = 40 * 1000
-
+        const reloadinterval = 40 * 1000;
+        let forceReloadTimer = null;
         
         let draggableBox;
 
@@ -240,7 +240,7 @@
             <div class="copyright">
                 【警告】<br>
                 在选课高峰期，替换课程可能存在退课后仍无法选上新课程的风险。<br>
-                请在点击“暂停”按钮后，再进行数据的修改和提交。<br><br>
+                脚本正在选课时，请在点击“暂停”按钮后，再进行数据的修改和提交。<br><br>
                 【基本使用方式】<br>
                 <strong>老师</strong>：粘贴课程教师姓名，例如“石敏敏”。<br>
                 <strong>时间</strong>：粘贴课程时间，例如“星期三第3-5节{1-2周,4-15周}”。如果课程时间有多行，只需粘贴其中任意一行即可。<br>
@@ -367,9 +367,9 @@
                     dataobjarr = storedCourses;
                     renderCourseList();
                 }
-                reloadtime = reloadinterval * dataobjarr.length
+                const reloadtime = reloadinterval * dataobjarr.length
                 if (reloadtime !== 0) {
-                    setTimeout(() => {
+                    forceReloadTimer = setTimeout(() => {
                         location.reload();
                     }, reloadtime);
                 }
@@ -495,11 +495,22 @@
                     if (teacherCell.includes(nowdataobj.targetTeacher) && timeCell.includes(nowdataobj.targetTime)) {
                         const button = row.querySelector('.btn');
                         issuccess = true;
-                        if (button.textContent === '退选') {
-                            TextSuccess(`课程 ${nowdataobj.secondmenu} 已成功选上`);
+                        if (button.textContent.trim() === '退选') {
+                            const courseName = nowdataobj.secondmenu;
+
                             dataobjarr.splice(nowi, 1);
-                            nowi--;
                             localStorage.setItem('courses', JSON.stringify(dataobjarr));
+
+                            // 所有课程均已成功，停止所有后续刷新
+                            if (dataobjarr.length === 0) {
+                                finishAllCourses();
+                                return;
+                            }
+
+                            TextSuccess(`课程 ${courseName} 已成功选上，继续处理剩余课程`);
+
+                            // 删除当前元素后，下一个课程占用了当前下标
+                            nowi--;
                             setTimeout(reloadpage, 2000);
                             return;
                         }
@@ -584,8 +595,24 @@
                 setTimeout(reloadpage, 2000);
             }
 
+            function finishAllCourses() {
+                if (forceReloadTimer !== null) {
+                    clearTimeout(forceReloadTimer);
+                    forceReloadTimer = null;
+                }
+
+                TextSuccess('全部课程均已成功选上，脚本已停止刷新');
+            }
+
             function reloadpage() {
                 nowi++;
+
+                // 防止课程全部成功后再次刷新
+                if (dataobjarr.length === 0) {
+                    finishAllCourses();
+                    return;
+                }
+
                 if (nowi >= dataobjarr.length) {
                     location.reload();
                 } else {
